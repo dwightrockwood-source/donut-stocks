@@ -7,6 +7,8 @@
 <meta name="description" content="Live stock-market style price tracker for every item on the DonutSMP auction house.">
 <meta name="theme-color" content="#0b0e14">
 <link rel="icon" href="assets/donut.svg" type="image/svg+xml">
+<link rel="icon" href="assets/donut-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="assets/donut-180.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/style.css">
@@ -14,6 +16,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="#/"><img src="assets/donut.svg" alt=""><span>DONUT<b>STOCKS</b></span></a>
+  <nav class="nav"><a href="#/" data-nav="home">Markets</a><a href="#/richest" data-nav="richest">Richest</a><a href="#/orders" data-nav="orders">Whale Orders</a></nav>
   <div class="search">
     <svg viewBox="0 0 24 24" class="search-ico"><path d="M10 2a8 8 0 0 1 6.32 12.9l5.39 5.4-1.41 1.4-5.4-5.39A8 8 0 1 1 10 2zm0 2a6 6 0 1 0 0 12 6 6 0 0 0 0-12z"/></svg>
     <input id="search" type="search" placeholder="Search items or tickers…" autocomplete="off" spellcheck="false">

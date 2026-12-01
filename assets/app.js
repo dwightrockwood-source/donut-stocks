@@ -1,4 +1,5 @@
 import { cleanSeries, candles, at, HOUR, DAY } from './series.js';
+import { attachHover, fmtTime } from './hover.js';
 
 const LWC = window.LightweightCharts;
 const $ = (s, el = document) => el.querySelector(s);
@@ -52,6 +53,8 @@ async function getJSON(url) { const r = await fetch(url, { cache: 'no-cache' });
 
 async function loadData(first) {
   let data, index;
+  state.rich = await getJSON('data/richest.json').catch(() => null);
+  state.whales = await getJSON('data/whales.json').catch(() => null);
   try { data = await getJSON('data/latest.json'); index = await getJSON('data/index.json').catch(() => null); }
   catch { data = makeDemo(); index = data._index; }
   if (!data.items || !data.items.length) { data = makeDemo(); index = data._index; }
@@ -135,7 +138,8 @@ function baseChart(el, opts = {}) {
     grid: { vertLines: { color: 'rgba(34,42,58,.5)' }, horzLines: { color: 'rgba(34,42,58,.5)' } },
     rightPriceScale: { borderColor: '#222a3a' },
     timeScale: { borderColor: '#222a3a', timeVisible: true, secondsVisible: false, rightOffset: 4 },
-    crosshair: { mode: 0, vertLine: { color: '#7c5cff', labelBackgroundColor: '#7c5cff', style: 3 }, horzLine: { color: '#7c5cff', labelBackgroundColor: '#7c5cff', style: 3 } },
+    crosshair: { mode: 0, vertLine: { visible: false, labelVisible: false }, horzLine: { visible: false, labelVisible: false } },
+    handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true },
     localization: { priceFormatter: p => money(p, 4) },
     ...opts,
   });
@@ -172,6 +176,10 @@ function renderHome() {
     <div class="card"><h3><span class="down">▼</span> Top Losers</h3><div id="lose"></div></div>
     <div class="card"><h3>🔥 Most Listed</h3><div id="vol"></div></div>
   </section>
+  <section class="grid row2b">
+    <div class="card"><h3>👑 Richest Players <a class="chip" href="#/richest" style="margin-left:auto">View all →</a></h3><div id="holders"></div></div>
+    <div class="card"><h3>🐋 Largest Buy Orders <a class="chip" href="#/orders" style="margin-left:auto">View all →</a></h3><div id="whalesMini"></div></div>
+  </section>
   <section class="card" style="margin-top:16px">
     <h3>All Items</h3>
     <div class="tbl-tools" id="filters">
@@ -193,6 +201,9 @@ function renderHome() {
   $('#lose').innerHTML = pick(ch.filter(i => i.change24h < 0).sort((a, b) => a.change24h - b.change24h)).slice(0, 7).map(row).join('') || '<div class="empty">No losers yet</div>';
   $('#vol').innerHTML = [...items].sort((a, b) => (b.onSale || 0) - (a.onSale || 0)).slice(0, 7).map(i => `<a class="mv" href="#/item/${encodeURIComponent(i.id)}">${icon(i)}<span class="tk">${esc(i.ticker)}</span><span class="nm">${esc(i.name)}</span><span class="px">${num(i.onSale)} <span class="dim">on sale</span></span></a>`).join('');
 
+  $('#holders').innerHTML = holdersHTML(10);
+  $('#whalesMini').innerHTML = whalesMiniHTML(10);
+
   // heatmap
   const hm = [...items].filter(i => i.listedValue && i.change24h != null).sort((a, b) => b.listedValue - a.listedValue).slice(0, 26);
   $('#heat').innerHTML = hm.map((i, k) => {
@@ -205,10 +216,14 @@ function renderHome() {
   if (idx.length > 1) {
     const c = baseChart($('#idxChart'), { localization: { priceFormatter: p => p.toFixed(2) } });
     const up = idxChg == null || idxChg >= 0;
-    const s = c.addAreaSeries({ lineColor: up ? '#16c784' : '#ea3943', topColor: up ? 'rgba(22,199,132,.35)' : 'rgba(234,57,67,.35)', bottomColor: 'rgba(0,0,0,0)', lineWidth: 2, priceLineVisible: true });
+    const col = up ? 'rgb(22,199,132)' : 'rgb(234,57,67)';
+    const s = c.addAreaSeries({ lineColor: col, topColor: up ? 'rgba(22,199,132,.32)' : 'rgba(234,57,67,.32)', bottomColor: 'rgba(0,0,0,0)', lineWidth: 2.5, lineType: 0, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false });
     const all = idx.map(p => ({ time: localTime(p[0]), value: p[1] }));
-    const setR = h => { s.setData(h ? all.filter(p => p.time >= localTime(Date.now() - h * HOUR)) : all); c.timeScale().fitContent(); };
+    let shown = all;
+    const setR = h => { shown = h ? all.filter(p => p.time >= localTime(Date.now() - h * HOUR)) : all; if (shown.length < 2) shown = all.slice(-2); s.setData(shown); s.applyOptions({ pointMarkersVisible: shown.length <= 30 }); c.timeScale().fitContent(); };
     setR(24);
+    attachHover(c, $('#idxChart'), { series: () => s, data: () => shown, color: () => col, format: v => v.toFixed(2),
+      tooltip: (pt, v, t) => { const base = shown[0].value, ch = (v - base) / base * 100; return `<div class="tp">${v.toFixed(2)}</div><div class="${cls(ch)}">${pct(ch)} <span class="dim">vs range start</span></div><div class="tt">${fmtTime(t)}</div>`; } });
     $('#idxRange').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; $('#idxRange .on')?.classList.remove('on'); b.classList.add('on'); setR(+b.dataset.r); });
   } else $('#idxChart').innerHTML = '<div class="empty">The index chart fills in after a few collector runs.</div>';
 
@@ -242,6 +257,53 @@ function drawTable() {
     <td class="hide-sm">${spark(i.spark)}</td>
     <td class="hide-sm l">${i.confidence === 'searched' ? '<span class="chip exact">Exact</span>' : '<span class="chip est">Est.</span>'}</td></tr>`).join('') || '<tr><td colspan="11" class="empty">No items match.</td></tr>';
   $('#more').style.display = rows.length > state.limit ? '' : 'none';
+}
+
+
+/* ---------- richest players + whale orders ---------- */
+const STEVE = 'https://mc-heads.net/avatar/MHF_Steve/64';
+const head = (name, cls = 'head') => `<img class="${cls}" loading="lazy" alt="" src="https://mc-heads.net/avatar/${encodeURIComponent(name)}/64" onerror="this.onerror=null;this.src='${STEVE}'">`;
+function rankChange(p) {
+  if (!state.rich?.prev) return '<span class="rkchg dim">—</span>';
+  if (p.prevRank == null) return '<span class="rkchg" style="color:#7fd6ff">NEW</span>';
+  const d = p.prevRank - p.rank;
+  return d > 0 ? `<span class="rkchg up">▲${d}</span>` : d < 0 ? `<span class="rkchg down">▼${-d}</span>` : '<span class="rkchg dim">=</span>';
+}
+function holdersHTML(n) {
+  const r = state.rich; if (!r?.players?.length) return '<div class="empty">No leaderboard data yet.</div>';
+  const top = r.players[0].money;
+  return r.players.slice(0, n).map(p => `<div class="hold"><span class="rk ${p.rank <= 3 ? 'g' + p.rank : ''}">${p.rank}</span>${head(p.player)}<span class="pn">${esc(p.player)}</span><span class="bar"><i style="width:${(p.money / top * 100).toFixed(1)}%"></i></span><span class="mn">${money(p.money)}</span>${rankChange(p)}</div>`).join('')
+    + `<div class="note">In-game money leaderboard · snapshot ${ago(r.snapshotAt)} · amounts rounded by the game.</div>`;
+}
+function whaleItem(o) { return state.byId.get(o.item) || { id: o.item, ticker: o.ticker || o.item.slice(0, 4).toUpperCase(), name: o.name }; }
+function whalesMiniHTML(n) {
+  const w = state.whales; if (!w?.orders?.length) return '<div class="empty">No buy-order data yet.</div>';
+  return w.orders.slice(0, n).map((o, k) => { const it = whaleItem(o); const fill = o.wanted ? o.delivered / o.wanted * 100 : 0;
+    return `<a class="mv whale" href="#/item/${encodeURIComponent(o.item)}"><span class="rk dim mono" style="width:20px;text-align:right">${k + 1}</span>${icon(it)}<span class="tk">${esc(it.ticker)}</span><span class="nm">${num(o.wanted)} × ${money(o.priceEach)}</span><span class="prog" title="${fill.toFixed(0)}% filled"><i style="width:${fill}%"></i></span><span class="px" style="min-width:70px;text-align:right"><b>${money(o.value)}</b></span></a>`; }).join('')
+    + `<div class="note">Total value = price each × amount wanted. Orders snapshot ${w.snapshotAt ? ago(w.snapshotAt) : '—'} (${w.count} orders seen, not every order on the server).</div>`;
+}
+function renderRichest() {
+  const r = state.rich;
+  if (!r?.players?.length) { app.innerHTML = '<div class="card empty">No leaderboard data yet. It refreshes with the hourly collector.</div>'; return; }
+  const P = r.players, medals = ['🥇', '🥈', '🥉'], top = P[0].money;
+  const pod = [1, 0, 2].filter(i => P[i]).map(i => `<div class="pod p${i + 1}" style="animation-delay:${i * 80}ms"><div class="medal">${medals[i]}</div>${head(P[i].player, '')}<div class="nm">${esc(P[i].player)}</div><div class="mn">${money(P[i].money)}</div><div class="dim mono" style="font-size:11px;margin-top:2px">${full(P[i].money)}</div></div>`).join('');
+  app.innerHTML = `<div class="crumbs"><a href="#/">Markets</a> / Richest players</div>
+  <div class="ihead"><div><h1>👑 Richest Players</h1><div class="sub"><span class="chip">Top ${P.length}</span><span class="chip">Combined ${money(r.total)}</span><span class="chip">snapshot ${ago(r.snapshotAt)}</span></div></div></div>
+  <div class="podium">${pod}</div>
+  <section class="card"><h3>Top holders</h3><div class="tblwrap"><table><thead><tr><th class="l">#</th><th class="l">Player</th><th>Balance</th><th class="hide-sm">Share of top ${P.length}</th><th class="hide-sm">vs #1</th><th>Rank Δ</th></tr></thead><tbody>
+  ${P.map(p => `<tr style="cursor:default"><td class="l rank">${p.rank}</td><td class="l item">${head(p.player)}<span style="font-weight:600;color:var(--text)">${esc(p.player)}</span></td><td><b>${money(p.money)}</b></td><td class="hide-sm">${(p.money / r.total * 100).toFixed(2)}%</td><td class="hide-sm"><div class="hold" style="padding:0;justify-content:flex-end"><span class="bar" style="max-width:160px"><i style="width:${(p.money / top * 100).toFixed(1)}%"></i></span></div></td><td>${rankChange(p)}</td></tr>`).join('')}
+  </tbody></table></div><div class="note">Source: DonutSMP's in-game money leaderboard, read by Donut API (unofficial). Amounts are rounded by the game to 2–3 significant digits. Rank changes compare with the previous leaderboard snapshot.</div></section>`;
+}
+function renderOrders() {
+  const w = state.whales;
+  if (!w?.orders?.length) { app.innerHTML = '<div class="card empty">No buy-order data yet.</div>'; return; }
+  const totalOpen = w.orders.reduce((a, o) => a + o.openValue, 0);
+  app.innerHTML = `<div class="crumbs"><a href="#/">Markets</a> / Whale orders</div>
+  <div class="ihead"><div><h1>🐋 Largest Buy Orders</h1><div class="sub"><span class="chip">${w.orders.length} biggest of ${w.count} seen</span><span class="chip">Still to fill ${money(totalOpen)}</span><span class="chip">snapshot ${w.snapshotAt ? ago(w.snapshotAt) : '—'}</span></div></div></div>
+  <section class="card"><div class="tblwrap"><table><thead><tr><th class="l">#</th><th class="l">Item</th><th>Price each</th><th>Wanted</th><th class="hide-sm">Delivered</th><th class="hide-sm">Filled</th><th class="hide-sm">Still to fill</th><th>Total value</th></tr></thead><tbody>
+  ${w.orders.map((o, k) => { const it = whaleItem(o), fill = o.wanted ? o.delivered / o.wanted * 100 : 0;
+    return `<tr onclick="location.hash='#/item/${encodeURIComponent(o.item)}'"><td class="l rank">${k + 1}</td><td class="l item">${icon(it)}<span class="tk">${esc(it.ticker)}</span><span class="nm">${esc(o.name || it.name)}</span></td><td>${full(o.priceEach)}</td><td>${num(o.wanted)}</td><td class="hide-sm">${num(o.delivered)}</td><td class="hide-sm whale"><div class="ofill"><span class="prog"><i style="width:${fill}%"></i></span>${fill.toFixed(0)}%</div></td><td class="hide-sm">${money(o.openValue)}</td><td><b>${money(o.value)}</b></td></tr>`; }).join('')}
+  </tbody></table></div><div class="note">Ranked by total value = price each × amount wanted. Source: Donut API buy-order snapshot (up to 500 open orders per snapshot, so it's a partial view of the server).</div></section>`;
 }
 
 /* ---------- item page ---------- */
@@ -296,30 +358,46 @@ async function renderItem(id) {
   const ser = cleanSeries(pts || []);
   const el = $('#ichart'); el.innerHTML = '';
   if (ser.length < 2) { el.innerHTML = '<div class="empty">Not enough history yet. It builds up every time the collector runs.</div>'; return; }
+  if (ser.length < 12) el.insertAdjacentHTML('beforeend', `<div class="fewpts">${ser.length} snapshots so far · more every hour</div>`);
   const c = baseChart(el);
-  const candle = c.addCandlestickSeries({ upColor: '#16c784', downColor: '#ea3943', borderVisible: false, wickUpColor: '#16c784', wickDownColor: '#ea3943' });
-  const line = c.addAreaSeries({ lineColor: '#ff5fa2', topColor: 'rgba(255,95,162,.28)', bottomColor: 'rgba(255,95,162,0)', lineWidth: 2, visible: false });
-  const ma = c.addLineSeries({ color: 'rgba(124,92,255,.9)', lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+  const candle = c.addCandlestickSeries({ upColor: '#16c784', downColor: '#ea3943', borderVisible: false, wickUpColor: '#16c784', wickDownColor: '#ea3943', priceLineVisible: false });
+  const line = c.addAreaSeries({ lineColor: 'rgb(58,155,255)', topColor: 'rgba(58,155,255,.30)', bottomColor: 'rgba(58,155,255,0)', lineWidth: 2.5, lineType: 0, visible: false, crosshairMarkerVisible: false, priceLineVisible: false });
+  const ma = c.addLineSeries({ color: 'rgba(124,92,255,.9)', lineWidth: 1.5, lineType: 0, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
   const vol = c.addHistogramSeries({ priceScaleId: 'vol', priceFormat: { type: 'volume' }, color: 'rgba(124,92,255,.25)', lastValueVisible: false, priceLineVisible: false });
   c.priceScale('vol').applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
-  c.priceScale('right').applyOptions({ scaleMargins: { top: 0.08, bottom: 0.22 } });
-  line.setData(ser.map(p => ({ time: localTime(p.t), value: p.price })).filter((p, i, a) => !i || p.time > a[i - 1].time));
-  let type = 'candle', interval = 60, cd = [];
+  c.priceScale('right').applyOptions({ scaleMargins: { top: 0.1, bottom: 0.22 } });
+  const lineData = ser.map(p => ({ time: localTime(p.t), value: p.price })).filter((p, i, a) => !i || p.time > a[i - 1].time);
+  line.setData(lineData);
+  line.applyOptions({ pointMarkersVisible: lineData.length <= 30 });
+  let type = 'candle', interval = 60, cd = [], closes = [];
   const draw = () => {
     cd = candles(ser, interval * 60e3).map(k => ({ ...k, time: localTime(k.time * 1000) }));
+    closes = cd.map(k => ({ ...k, value: k.close }));
     candle.setData(cd);
     vol.setData(cd.map(k => ({ time: k.time, value: k.volume, color: k.close >= k.open ? 'rgba(22,199,132,.28)' : 'rgba(234,57,67,.28)' })));
     ma.setData(cd.map((k, i) => { const w = cd.slice(Math.max(0, i - 6), i + 1); return { time: k.time, value: w.reduce((s, x) => s + x.close, 0) / w.length }; }));
-    candle.applyOptions({ visible: type === 'candle' }); ma.applyOptions({ visible: type === 'candle' }); line.applyOptions({ visible: type === 'line' });
+    candle.applyOptions({ visible: type === 'candle' }); ma.applyOptions({ visible: type === 'candle' && cd.length > 3 }); line.applyOptions({ visible: type === 'line' }); vol.applyOptions({ visible: type === 'candle' });
     c.timeScale().fitContent(); legend(null);
   };
-  const legend = p => {
-    const k = p?.time ? p.seriesData.get(candle) : cd[cd.length - 1]; const l = p?.time ? p.seriesData.get(line) : null;
-    if (type === 'line') { const v = l?.value ?? ser[ser.length - 1].price; $('#legend').innerHTML = `<span>Market <b>${full(v)}</b></span>`; return; }
-    if (!k) return; const ch = (k.close - k.open) / k.open * 100;
-    $('#legend').innerHTML = `<span>O <b>${money(k.open, 4)}</b></span><span>H <b>${money(k.high, 4)}</b></span><span>L <b>${money(k.low, 4)}</b></span><span>C <b>${money(k.close, 4)}</b></span><span class="${cls(ch)}">${pct(ch)}</span><span style="color:#7c5cff">MA7</span>`;
+  const legend = pt => {
+    if (!$('#legend')) return;
+    if (type === 'line') { const v = pt ? pt.v : lineData[lineData.length - 1].value; $('#legend').innerHTML = `<span>Market <b>${full(v)}</b></span>`; return; }
+    const k = pt?.pt || cd[cd.length - 1]; if (!k) return; const ch = (k.close - k.open) / k.open * 100;
+    $('#legend').innerHTML = `<span>O <b>${money(k.open, 4)}</b></span><span>H <b>${money(k.high, 4)}</b></span><span>L <b>${money(k.low, 4)}</b></span><span>C <b>${money(k.close, 4)}</b></span><span class="${cls(ch)}">${pct(ch)}</span>${cd.length > 3 ? '<span style="color:#7c5cff">MA7</span>' : ''}`;
   };
-  c.subscribeCrosshairMove(legend);
+  const first = () => (type === 'line' ? lineData[0].value : cd[0]?.close);
+  attachHover(c, el, {
+    series: () => type === 'line' ? line : candle,
+    data: () => type === 'line' ? lineData : closes,
+    color: () => type === 'line' ? 'rgb(58,155,255)' : 'rgb(124,92,255)',
+    format: v => money(v, 4),
+    tooltip: (pt, v, t) => {
+      const ch = (v - first()) / first() * 100;
+      if (type === 'line') return `<div class="tp">${full(v)}</div><div class="${cls(ch)}">${pct(ch)} <span class="dim">vs start</span></div><div class="tt">${fmtTime(t)}</div>`;
+      return `<div class="tp">${full(v)}</div><div class="tt">${fmtTime(pt.time)} candle</div><div class="ohlc"><span>Open</span><b>${money(pt.open, 4)}</b><span>High</span><b>${money(pt.high, 4)}</b><span>Low</span><b>${money(pt.low, 4)}</b><span>Close</span><b>${money(pt.close, 4)}</b><span>Listings</span><b>${pt.volume || '—'}</b></div>`;
+    },
+    onMove: legend,
+  });
   $('#ctype').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; $('#ctype .on').classList.remove('on'); b.classList.add('on'); type = b.dataset.t; draw(); });
   $('#cint').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; $('#cint .on').classList.remove('on'); b.classList.add('on'); interval = +b.dataset.i; draw(); });
   draw();
@@ -350,6 +428,10 @@ function route() {
   killCharts(); window.scrollTo({ top: 0, behavior: 'instant' in window ? 'instant' : 'auto' });
   const m = location.hash.match(/^#\/item\/(.+)$/);
   app.style.animation = 'none'; void app.offsetWidth; app.style.animation = '';
+  const page = m ? 'item' : location.hash === '#/richest' ? 'richest' : location.hash === '#/orders' ? 'orders' : 'home';
+  document.querySelectorAll('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === page));
+  if (page === 'richest') { document.title = 'Richest Players · Donut Stocks'; renderRichest(); return; }
+  if (page === 'orders') { document.title = 'Whale Orders · Donut Stocks'; renderOrders(); return; }
   if (m) { const id = decodeURIComponent(m[1]); const it = state.byId.get(id); document.title = it ? `${it.ticker} ${money(it.price)} · ${it.name} · Donut Stocks` : 'Donut Stocks'; renderItem(id); }
   else { document.title = 'Donut Stocks · DonutSMP Market Terminal'; renderHome(); }
 }

@@ -5,11 +5,18 @@ a price, 24h/7d % change, candlestick charts, buy-order depth, a market heatmap 
 
 ![Dashboard](docs/home.png)
 ![Item page](docs/item.png)
+![Richest players](docs/richest.png)
 
 ## Where the data comes from
 DonutSMP's official API (`api.donutsmp.net`, keys from `/api`) was **disabled by DonutSMP on Sept 29, 2026**.
 This project uses **[Donut API](https://donutapi.app)**, an unofficial community API whose bots read the auction
 house and buy orders in game. It works without a key (10 calls/min, 3,000/month), so nothing secret is needed.
+
+## Richest players & whale orders
+* **Richest Players** (`#/richest`): the in-game money leaderboard (top ~135) from Donut API `/v1/leaderboard/money`,
+  refreshed every 3h by the collector. Amounts are rounded by the game. Heads from mc-heads.net.
+* **Whale Orders** (`#/orders`): every open buy order the collector has seen (up to 500 per Donut API snapshot),
+  ranked by total value = price each × amount wanted, with how much is filled.
 
 ## How prices are calculated
 * All prices are **per single item**.

@@ -191,6 +191,26 @@ async function main() {
     const o = await get('/v1/orders?limit=500');
     if (o && Array.isArray(o.orders)) { orders = { fetchedAt: now, snapshot: o.snapshot, orders: o.orders }; writeJSON(path.join(DATA, 'orders.json'), orders); }
   }
+  // richest players (in-game money leaderboard), refresh at most every 3h
+  let rich = readJSON(path.join(DATA, 'richest.json'), null);
+  if (!rich || now - (rich.fetchedAt || 0) > 3 * HOUR - 5 * 60e3) {
+    const lb = await get('/v1/leaderboard/money?limit=200');
+    if (lb && Array.isArray(lb.players) && lb.players.length) {
+      const atNew = lb.snapshot?.at || now;
+      const prevMap = new Map();
+      // compare with the previous *different* snapshot so the arrows mean something
+      const base = rich && rich.snapshotAt !== atNew ? rich : (rich?.prev || null);
+      for (const p of base?.players || []) prevMap.set(p.player, p);
+      const players = lb.players.map(p => ({ rank: p.rank, player: p.player, money: p.money,
+        prevRank: prevMap.get(p.player)?.rank ?? null, prevMoney: prevMap.get(p.player)?.money ?? null }));
+      const prev = base ? { snapshotAt: base.snapshotAt, players: base.players.map(p => ({ rank: p.rank, player: p.player, money: p.money })) } : null;
+      rich = { fetchedAt: now, snapshotAt: atNew, source: 'Donut API /v1/leaderboard/money (in-game /baltop, rounded by the game)', total: players.reduce((a, p) => a + p.money, 0), players, prev };
+      writeJSON(path.join(DATA, 'richest.json'), rich);
+      const rh = readJSON(path.join(DATA, 'richest_history.json'), { snapshots: [] });
+      if (!rh.snapshots.some(x => x.at === atNew)) { rh.snapshots.push({ at: atNew, top: players.map(p => [p.player, p.money]) }); rh.snapshots = rh.snapshots.slice(-500); writeJSON(path.join(DATA, 'richest_history.json'), rh); }
+    }
+  }
+
   const bids = {};
   for (const o of orders?.orders || []) {
     const open = (o.wanted ?? 0) - (o.delivered ?? 0); if (open <= 0) continue;
@@ -237,6 +257,13 @@ async function main() {
     });
     if (b) writeJSON(path.join(DATA, 'book', `${safeId(id)}.json`), { item: id, snapshot: orders.snapshot, bids: b.book.sort((x, y) => y[0] - x[0]).slice(0, 25) });
   }
+  // whale orders: every open buy order ranked by total value (price each x amount wanted)
+  const whales = (orders?.orders || []).map(o => ({ item: o.item, name: o.name, ticker: tickers[o.item] || null, priceEach: o.price_each,
+    wanted: o.wanted, delivered: o.delivered, remaining: Math.max(0, (o.wanted ?? 0) - (o.delivered ?? 0)),
+    value: Math.round(o.price_each * (o.wanted ?? 0)), openValue: Math.round(o.price_each * Math.max(0, (o.wanted ?? 0) - (o.delivered ?? 0))) }))
+    .filter(o => o.value > 0 && o.remaining > 0).sort((a, b) => b.value - a.value).slice(0, 150);
+  writeJSON(path.join(DATA, 'whales.json'), { snapshotAt: orders?.snapshot?.at || null, fetchedAt: orders?.fetchedAt || null, count: orders?.orders?.length || 0,
+    note: 'Up to 500 open buy orders per Donut API snapshot (partial: not every order on the server).', orders: whales });
   const changes = items.filter(i => i.active && i.change24h != null);
   const index = buildIndex(histories, now, new Set(ah.items.filter(i => i.priced_at).map(i => i.item)));
   writeJSON(path.join(DATA, 'index.json'), { name: 'DNUT 30', base: 1000, ...index });
