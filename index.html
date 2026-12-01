@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Donut Stocks · DonutSMP Market Terminal</title>
+<meta name="description" content="Live stock-market style price tracker for every item on the DonutSMP auction house.">
+<meta name="theme-color" content="#0b0e14">
+<link rel="icon" href="assets/donut.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="#/"><img src="assets/donut.svg" alt=""><span>DONUT<b>STOCKS</b></span></a>
+  <div class="search">
+    <svg viewBox="0 0 24 24" class="search-ico"><path d="M10 2a8 8 0 0 1 6.32 12.9l5.39 5.4-1.41 1.4-5.4-5.39A8 8 0 1 1 10 2zm0 2a6 6 0 1 0 0 12 6 6 0 0 0 0-12z"/></svg>
+    <input id="search" type="search" placeholder="Search items or tickers…" autocomplete="off" spellcheck="false">
+    <kbd>/</kbd>
+    <div id="suggest" class="suggest" hidden></div>
+  </div>
+  <div class="status">
+    <span id="live" class="live"><i></i><span>LIVE</span></span>
+    <span id="players" class="muted"></span>
+    <span id="updated" class="muted mono"></span>
+  </div>
+</header>
+<div class="tape"><div id="tape" class="tape-track"></div></div>
+<div id="demo-banner" class="demo-banner" hidden>DEMO DATA — these prices are made-up examples so you can see the layout. Real prices load automatically once the collector has run.</div>
+<main id="app"><div class="loading"><div class="spinner"></div>Loading market…</div></main>
+<footer class="foot">
+  <div>Data: <a href="https://donutapi.app" target="_blank" rel="noopener">Donut API</a> (unofficial, community-run, read by in-game bots). Prices are per single item. "Exact" = searched in game; "Est." = from a partial auction-house sweep.</div>
+  <div>Not affiliated with DonutSMP or Mojang. Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView Lightweight Charts™</a>. Item art © Mojang, via mc.nerothe.com / mcasset.cloud.</div>
+</footer>
+<script src="assets/vendor/lightweight-charts.standalone.production.js"></script>
+<script type="module" src="assets/app.js"></script>
+</body>
+</html>

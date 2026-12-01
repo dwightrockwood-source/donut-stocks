@@ -1,0 +1,15 @@
+{
+  "name": "donut-stocks",
+  "version": "1.0.0",
+  "description": "Stock-market style price terminal for every item on the DonutSMP auction house",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "collect": "node collector/collect.mjs",
+    "seed": "node collector/collect.mjs --seed 40",
+    "serve": "python3 -m http.server 8080",
+    "start": "sh scripts/run-local.sh"
+  },
+  "engines": { "node": ">=18" },
+  "license": "MIT"
+}
